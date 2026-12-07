@@ -3126,7 +3126,7 @@ dependencies = [
  "tokio-tfo",
  "trait-variant",
  "url",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3248,7 +3248,7 @@ dependencies = [
  "tun",
  "url",
  "webpki-roots",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zstd",
 ]
 
