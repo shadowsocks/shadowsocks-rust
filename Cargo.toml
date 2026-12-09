@@ -219,7 +219,7 @@ tracing-subscriber = { version = "0.3", optional = true, features = [
     "local-time",
 ] }
 tracing-appender = { version = "0.2.3", optional = true, default-features = false }
-syslog-tracing = { version = "0.3", optional = true }
+syslog-tracing = { version = "0.4", optional = true }
 time = { version = "0.3", optional = true }
 
 serde = { version = "1.0", features = ["derive"] }
