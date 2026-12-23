@@ -243,7 +243,7 @@ tokio = { version = "1", features = ["rt", "signal"] }
 ipnet = { version = "2.10", optional = true }
 reqwest = { version = "0.13", features = ["blocking"], optional = true }
 
-mimalloc = { version = "0.1", default-features = false, optional = true }
+mimalloc = { version = "3.0", default-features = false, optional = true }
 tcmalloc = { version = "0.3", optional = true }
 jemallocator = { version = "0.5", optional = true }
 snmalloc-rs = { version = "0.7", optional = true }
