@@ -233,7 +233,7 @@ qrcode = { version = "0.15", default-features = false, optional = true }
 sysexits = "0.13"
 build-time = "0.1"
 directories = "6.0"
-rpassword = "7.3"
+rpassword = "8.0"
 libc = { version = "0.2", features = ["extra_traits"] }
 rand = "0.10"
 
