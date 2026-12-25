@@ -331,6 +331,9 @@ struct SSConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     timeout: Option<u64>,
 
+    #[serde(skip_serializing_if = "Option::is_none", alias = "name")]
+    remarks: Option<String>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     udp_timeout: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2214,6 +2217,10 @@ impl Config {
                     nsvr.set_timeout(timeout);
                 }
 
+                if let Some(remarks) = config.remarks {
+                    nsvr.set_remarks(remarks);
+                }
+
                 nconfig.server.push(ServerInstanceConfig::with_server_config(nsvr));
             }
             (None, None, None, Some(_)) if config_type.is_manager() => {
@@ -3463,7 +3470,9 @@ pub fn read_variable_field_value(value: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::OutboundProxy;
+    use shadowsocks::config::ServerConfig;
+
+    use super::{Config, ConfigType, OutboundProxy};
 
     #[test]
     fn outbound_proxy_url_without_auth() {
@@ -3482,5 +3491,44 @@ mod tests {
         let auth = proxy.auth.expect("auth");
         assert_eq!(auth.username, "user");
         assert_eq!(auth.password, "pass");
+    }
+
+    #[test]
+    fn single_server_remarks_encoded_in_url() {
+        let config_str = r#"{
+            "server": "127.0.0.1",
+            "server_port": 8388,
+            "method": "none",
+            "remarks": "US"
+        }"#;
+
+        let config = Config::load_from_str(config_str, ConfigType::Server).expect("config");
+        assert_eq!(config.server.len(), 1);
+        assert_eq!(config.server[0].config.remarks(), Some("US"));
+
+        let url = config.server[0].config.to_url();
+        assert!(url.ends_with("#US"), "unexpected url: {url}");
+
+        let decoded = ServerConfig::from_url(&url).expect("decode url");
+        assert_eq!(decoded.remarks(), Some("US"));
+    }
+
+    #[test]
+    fn single_server_name_alias_remarks_percent_encoded_in_url() {
+        let config_str = r#"{
+            "server": "127.0.0.1",
+            "server_port": 8388,
+            "method": "none",
+            "name": "US East"
+        }"#;
+
+        let config = Config::load_from_str(config_str, ConfigType::Server).expect("config");
+        assert_eq!(config.server[0].config.remarks(), Some("US East"));
+
+        let url = config.server[0].config.to_url();
+        assert!(url.ends_with("#US%20East"), "unexpected url: {url}");
+
+        let decoded = ServerConfig::from_url(&url).expect("decode url");
+        assert_eq!(decoded.remarks(), Some("US East"));
     }
 }
