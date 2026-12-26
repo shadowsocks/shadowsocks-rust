@@ -380,26 +380,22 @@ impl EncryptedWriter {
             match self.state {
                 EncryptWriteState::AssemblePacket => {
                     // Step 1. Append Length
+                    let length_offset = self.buffer.len();
                     let length_size = 2 + self.cipher.tag_len();
                     self.buffer.reserve(length_size);
 
-                    let mbuf = &mut self.buffer.chunk_mut()[..length_size];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
-
                     self.buffer.put_u16(buf.len() as u16);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[length_offset..]);
 
                     // Step 2. Append data
+                    let data_offset = self.buffer.len();
                     let data_size = buf.len() + self.cipher.tag_len();
                     self.buffer.reserve(data_size);
 
-                    let mbuf = &mut self.buffer.chunk_mut()[..data_size];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
-
                     self.buffer.put_slice(buf);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[data_offset..]);
 
                     // Step 3. Write all
                     self.state = EncryptWriteState::Writing {
