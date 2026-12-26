@@ -665,15 +665,13 @@ impl EncryptedWriter {
             match self.state {
                 EncryptWriteState::AssembleHeader => {
                     // Step 1. AEAD(TYPE + TIMESTAMP [+ REQUEST_SALT] + LENGTH)
+                    let header_offset = self.buffer.len();
                     let request_salt_len = match self.request_salt {
                         None => 0,
                         Some(ref salt) => salt.len(),
                     };
                     let header_len = 1 + 8 + request_salt_len + 2 + self.cipher.tag_len();
                     self.buffer.reserve(header_len);
-
-                    let mbuf = &mut self.buffer.chunk_mut()[..header_len];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
 
                     let stream_ty = match self.stream_ty {
                         StreamType::Client => 0,
@@ -685,19 +683,17 @@ impl EncryptedWriter {
                         self.buffer.put_slice(salt);
                     }
                     self.buffer.put_u16(buf.len() as u16);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[header_offset..]);
 
                     // Step 2. Data Chunk
+                    let data_offset = self.buffer.len();
                     let data_size = buf.len() + self.cipher.tag_len();
                     self.buffer.reserve(data_size);
 
-                    let mbuf = &mut self.buffer.chunk_mut()[..data_size];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
-
                     self.buffer.put_slice(buf);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[data_offset..]);
 
                     // Step 3. Write all
                     self.state = EncryptWriteState::Writing {
@@ -708,26 +704,22 @@ impl EncryptedWriter {
 
                 EncryptWriteState::AssemblePacket => {
                     // Step 1. Append Length
+                    let length_offset = self.buffer.len();
                     let length_size = 2 + self.cipher.tag_len();
                     self.buffer.reserve(length_size);
 
-                    let mbuf = &mut self.buffer.chunk_mut()[..length_size];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
-
                     self.buffer.put_u16(buf.len() as u16);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[length_offset..]);
 
                     // Step 2. Append data
+                    let data_offset = self.buffer.len();
                     let data_size = buf.len() + self.cipher.tag_len();
                     self.buffer.reserve(data_size);
 
-                    let mbuf = &mut self.buffer.chunk_mut()[..data_size];
-                    let mbuf = unsafe { slice::from_raw_parts_mut(mbuf.as_mut_ptr(), mbuf.len()) };
-
                     self.buffer.put_slice(buf);
-                    self.cipher.encrypt_packet(mbuf);
-                    unsafe { self.buffer.advance_mut(self.cipher.tag_len()) };
+                    self.buffer.put_bytes(0, self.cipher.tag_len());
+                    self.cipher.encrypt_packet(&mut self.buffer[data_offset..]);
 
                     // Step 3. Write all
                     self.state = EncryptWriteState::Writing {
@@ -884,5 +876,57 @@ mod tests {
         }
 
         assert_eq!(output, b"ab");
+    }
+
+    #[test]
+    fn test_server_header_with_request_salt_round_trip() {
+        let context = Context::new_shared(ServerType::Local);
+
+        let key = [0x42u8; 16];
+        let request_nonce = [0x11u8; 16];
+        let response_nonce = [0x22u8; 16];
+        let method = CipherKind::AEAD2022_BLAKE3_AES_128_GCM;
+
+        let mut writer = EncryptedWriter::new(StreamType::Server, method, &key, &response_nonce);
+        writer.set_request_salt(Bytes::copy_from_slice(&request_nonce));
+
+        let mut stream = TestStream {
+            blocked: false,
+            bytes: Vec::new(),
+            read_pos: 0,
+        };
+
+        let mut cx = TaskContext::from_waker(Waker::noop());
+
+        // First write exercises AssembleHeader (with request_salt) + Data Chunk.
+        match writer.poll_write_encrypted(&mut cx, &mut stream, b"hello ") {
+            TaskPoll::Ready(Ok(n)) => assert_eq!(n, 6),
+            v => panic!("unexpected result: {v:?}"),
+        }
+
+        // Second write exercises AssemblePacket (Length + Data Chunk).
+        match writer.poll_write_encrypted(&mut cx, &mut stream, b"world") {
+            TaskPoll::Ready(Ok(n)) => assert_eq!(n, 5),
+            v => panic!("unexpected result: {v:?}"),
+        }
+
+        let mut reader = DecryptedReader::new(StreamType::Client, method, &key);
+        let mut output = Vec::new();
+        loop {
+            let mut buffer = [0u8; 16];
+            let mut read_buf = ReadBuf::new(&mut buffer);
+            match reader.poll_read_decrypted(&mut cx, &context, &mut stream, &mut read_buf) {
+                TaskPoll::Ready(Ok(())) => {
+                    if read_buf.filled().is_empty() {
+                        break;
+                    }
+                    output.extend_from_slice(read_buf.filled());
+                }
+                v => panic!("unexpected read result: {v:?}"),
+            }
+        }
+
+        assert_eq!(reader.request_salt(), Some(request_nonce.as_slice()));
+        assert_eq!(output, b"hello world");
     }
 }
