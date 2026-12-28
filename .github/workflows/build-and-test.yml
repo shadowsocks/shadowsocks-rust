@@ -13,6 +13,7 @@ jobs:
         platform:
           - ubuntu-latest
           - windows-latest
+          - windows-11-arm
           - macos-latest
     runs-on: ${{ matrix.platform }}
 
@@ -22,8 +23,16 @@ jobs:
         uses: jlumbroso/free-disk-space@main
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - if: ${{ runner.os == 'Windows' }}
+      - if: ${{ runner.os == 'Windows' && runner.arch == 'X64' }}
         uses: ilammy/setup-nasm@v1
+      - if: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' }}
+        name: Setup native toolchain (Windows ARM64)
+        run: |
+          # ring requires clang for aarch64-pc-windows-msvc
+          echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          rustup set default-host aarch64-pc-windows-msvc
+          # Keep the target directory within the runner's 14 GB SSD
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> $env:GITHUB_ENV
       - if: ${{ matrix.platform == 'ubuntu-latest' }}
         name: Install LLVM and Clang
         run: sudo apt update && sudo apt install -y clang
